@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Heroes Voxel — Selector de Pieles 3D Multijugador</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' rx='4' fill='%2359d8ff'/></svg>" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <main>
+    <!-- ======= CARGA ======= -->
+    <section id="loading" class="screen">
+      <div class="loading-inner">
+        <div class="loading-cube"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="loading-title">HEROES VOXEL</div>
+        <div class="loading-sub">Preparando el vestíbulo…</div>
+      </div>
+    </section>
+
+    <!-- ======= LOBBY ======= -->
+    <section id="lobby" class="screen" style="display:none">
+      <div class="lobby-bg"></div>
+      <div class="lobby-content">
+        <div class="brand">
+          <div class="brand-mark">VX</div>
+          <div class="brand-text">
+            <h1>HEROES <em>VOXEL</em></h1>
+            <p>Selector de personajes · Multijugador en tiempo real</p>
+          </div>
+        </div>
+
+        <div class="lobby-panel">
+          <form id="lobby-form" autocomplete="off">
+            <label class="field-label" for="lobby-name">Tu nombre de jugador</label>
+            <input id="lobby-name" maxlength="24" placeholder="Escribe tu nombre…" />
+            <div class="lobby-current">
+              <span class="lc-label">Piel elegida</span>
+              <span id="current-skin" class="lc-swatch"></span>
+              <span id="current-skin-name" class="lc-name"></span>
+            </div>
+            <div class="size-picker" id="size-picker">
+              <span class="sp-label">Tamaño de partida</span>
+              <div class="sp-opts" id="sp-opts">
+                <button class="sp-opt active" type="button" data-size="2">2v2</button>
+                <button class="sp-opt" type="button" data-size="3">3v3</button>
+                <button class="sp-opt" type="button" data-size="4">4v4</button>
+                <button class="sp-opt" type="button" data-size="5">5v5</button>
+              </div>
+            </div>
+            <button id="btn-play" class="btn btn-primary" type="submit">▶ &nbsp;UNIRSE A LA SALA</button>
+            <button id="btn-customize" class="btn btn-ghost" type="button">◈ &nbsp;Personalizar personaje</button>
+          </form>
+
+          <div class="skin-strip" id="skin-strip"></div>
+
+          <div class="lobby-net">
+            <span id="net-dot" class="net-dot offline"></span>
+            <span id="net-state">Sin conexión</span>
+            <span class="tb-sep">·</span>
+            <span id="net-players">0 en línea</span>
+          </div>
+        </div>
+
+        <p class="lobby-hint">La piel por defecto es el <b>Militar</b> · Puedes cambiarla cuando quieras desde el juego</p>
+      </div>
+    </section>
+
+    <!-- ======= SELECTOR 3D ======= -->
+    <section id="selector" class="screen" style="display:none">
+      <div class="hud-selector-top">
+        <div class="sel-title">
+          <span class="sel-kicker">GALERÍA</span>
+          <h2>Elige tu héroe</h2>
+        </div>
+        <div class="sel-controls">
+          <button id="sel-prev" class="btn-round" title="Anterior (Q)">◀</button>
+          <span id="sel-index" class="sel-index"></span>
+          <button id="sel-next" class="btn-round" title="Siguiente (E)">▶</button>
+        </div>
+      </div>
+      <div class="sel-hint">Haz clic en una plataforma o usa ◄ ► / Q E — Arrastra para orbitar — Rueda para zoom</div>
+      <div class="sel-info" id="sel-info">
+        <div class="sel-info-role" id="sel-role"></div>
+        <div class="sel-info-name" id="sel-abname"></div>
+        <div class="sel-info-desc" id="sel-abdesc"></div>
+      </div>
+      <div class="sel-bottom">
+        <button id="btn-backlobby" class="btn btn-ghost">← Volver al lobby</button>
+        <button id="btn-play2" class="btn btn-primary">▶ &nbsp;JUGAR CON ESTA PIEL</button>
+      </div>
+    </section>
+
+    <!-- ======= SALA / EQUIPOS ======= -->
+    <section id="room" class="screen" style="display:none">
+      <div class="room-wrap">
+        <div class="room-header">
+          <div class="room-sizes" id="room-sizes">
+            <button class="sp-opt" data-size="2">2v2</button>
+            <button class="sp-opt" data-size="3">3v3</button>
+            <button class="sp-opt" data-size="4">4v4</button>
+            <button class="sp-opt" data-size="5">5v5</button>
+          </div>
+          <div class="room-status" id="room-status">Sala en espera · <span id="room-count">0/4</span></div>
+          <button id="room-start" class="btn btn-primary">Iniciar partida</button>
+        </div>
+        <div class="room-teams">
+          <div class="room-team team-A">
+            <div class="room-team-name"><i></i> EQUIPO AZUL</div>
+            <ul id="team-A"></ul>
+          </div>
+          <div class="room-team team-B">
+            <div class="room-team-name"><i></i> EQUIPO ROJO</div>
+            <ul id="team-B"></ul>
+          </div>
+        </div>
+        <div class="room-help">Los equipos se equilibran automáticamente · El anfitrión puede recolocar con «cambiar de equipo» si sobra alguien · Cambia de piel desde el lobby</div>
+      </div>
+    </section>
+
+    <!-- ======= PARTIDA ======= -->
+    <section id="game" class="screen" style="display:none">
+      <canvas id="game-canvas"></canvas>
+      <div id="hud"></div>
+      <div class="game-bottombar">
+        <span><b>WASD</b> moverse</span>
+        <span><b>RATÓN</b> apuntar</span>
+        <span><b>CLIC</b> atacar</span>
+        <span><b>R</b> habilidad</span>
+        <span><b>ESC</b> cancelar objetivo</span>
+        <span><b>SHIFT</b> correr</span>
+      </div>
+      <div class="game-menu">
+        <button id="btn-resume" class="btn btn-ghost small">Reanudar</button>
+        <button id="btn-backlobby-game" class="btn btn-ghost small">Lobby</button>
+        <button id="btn-disconnect" class="btn btn-ghost small danger">Desconectar</button>
+      </div>
+      <div id="overlay-join" class="overlay-join hidden">
+        <div class="oj-card">
+          <div class="oj-title">Conectando con la sala…</div>
+          <div class="oj-bar"><i></i></div>
+          <button id="join-ok" class="btn btn-primary">Entrar en la partida</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
