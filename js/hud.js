@@ -94,54 +94,7 @@ export class SkinHUD {
   }
 
   _buildList() {
-    this.items = SKINS.map((s, i) => {
-      const li = document.createElement('li');
-      li.className = 'hud-item';
-      li.innerHTML = `
-        <span class="hud-item-swatch" style="--c:${s.color}"></span>
-        <span class="hud-item-name">${s.name}</span>
-        <span class="hud-item-check">&#10003;</span>
-      `;
-      li.title = `Cambiar a ${s.name}`;
-      li.addEventListener('click', () => {
-        this.toggleList(false);
-        if (s.id !== this.skin.id) {
-          this.skin = s;
-          this._refresh();
-          this.onChange(s.id);
-        }
-      });
-      this.elList.appendChild(li);
-      return li;
-    });
-  }
-
-    _refresh() {
-    const idx = skinIndex(this.skin.id);
-    this.elName.textContent = this.skin.name;
-    this.elSwatch.style.setProperty('--c', this.skin.color);
-    this.elCount.textContent = ${idx + 1}/;
-    const sub = this.[data-sub];
-    if (sub) {
-      const st = window.__CHARACTERS__?.[this.skin.id];
-      sub.textContent = st ? ${st.role} · R:  : 'Personaje jugable';
-      sub.title = st?.ability?.desc || '';
-    }
-    this.items.forEach((li, i) => {
-      const sel = SKINS[i].id === this.skin.id;
-      li.classList.toggle('selected', sel);
-      li.tabIndex = sel ? 0 : -1;
-    });
-    this.elCard.classList.remove('bump');
-    void this.elCard.offsetWidth;
-    this.elCard.classList.add('bump');
-  }
-dispose() {
-    window.removeEventListener('keydown', this._keys);
-  }
-
-  _buildList() {
-    this.items = SKINS.map((s, i) => {
+    this.items = SKINS.map((s) => {
       const li = document.createElement('li');
       li.className = 'hud-item';
       li.innerHTML = `
@@ -168,6 +121,12 @@ dispose() {
     this.elName.textContent = this.skin.name;
     this.elSwatch.style.setProperty('--c', this.skin.color);
     this.elCount.textContent = `${idx + 1}/${SKINS.length}`;
+    const sub = this.$('[data-sub]');
+    if (sub) {
+      const st = window.__CHARACTERS__?.[this.skin.id];
+      sub.textContent = st ? `${st.role} · R: ${st.ability.name}` : 'Personaje jugable';
+      sub.title = st?.ability?.desc || '';
+    }
     this.items.forEach((li, i) => {
       const sel = SKINS[i].id === this.skin.id;
       li.classList.toggle('selected', sel);

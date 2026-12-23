@@ -20,11 +20,6 @@ export class Net {
 
   on(type, fn) {
     (this.listeners[type] || (this.listeners[type] = [])).push(fn);
-    const pend = this._deferred.filter((d) => d.t === type);
-    if (pend.length) {
-      this._deferred = this._deferred.filter((d) => d.t !== type);
-      for (const m of pend) fn(m);
-    }
   }
 
   _emit(type, payload) {
@@ -40,7 +35,10 @@ export class Net {
   flush() {
     this._defer = false;
     const pend = this._deferred.splice(0);
-    for (const m of pend) this._emit(m.t, m);
+    for (const m of pend) {
+      const list = this.listeners[m.t];
+      if (list) for (const fn of list) fn(m);
+    }
   }
 
   connect(name, skin) {

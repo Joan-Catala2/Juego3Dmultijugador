@@ -40,10 +40,17 @@ export class Game {
     this.myId = null;
     this.myTeam = 'A';
     this.mySkin = 'militar';
+    this.localSkin = 'militar';
     this.localState = 'idle'; // idle | target | cast
     this.hp = { players: {} };
     this.state = { phase: 'lobby', size: 2, timeLeft: MATCH.duration, countdown: 0, score: { A: 0, B: 0 }, teams: { A: [], B: [] } };
     this.slowPulse = 0;
+    this.paused = false;
+    this.alive = true;
+    this._mouseHeld = false;
+    this.dashUntil = 0;
+    this.basicReadyAt = 0;
+    this.abReadyAt = 0;
 
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -76,7 +83,10 @@ export class Game {
     this._onKey = (e) => {
       this.keys[e.code] = e.type === 'keydown';
       if (e.code === 'Escape' && this.localState !== 'idle') this._cancelCharge();
-      if (e.code === 'KeyR' && !e.repeat && !this.paused && this.state.phase === 'playing') this._tryCast();
+      if (e.code === 'KeyR' && e.type === 'keydown' && !e.repeat && !this.paused) {
+        if (this.state.phase !== 'playing') { sfx.play('deny'); return; }
+        this._tryCast();
+      }
     };
     window.addEventListener('keydown', this._onKey);
     window.addEventListener('keyup', this._onKey);
@@ -218,12 +228,11 @@ export class Game {
   /* --------- red --------- */
 
   _bind(net) {
-    net.flush(); // eventos previos que el juego aún no había recibido
-    const wl = net._welcome;
-    if (wl) this._applyWelcome(wl);
+    // registrar handlers ANTES de flush para no perder eventos diferidos
     net.on('welcome', (msg) => this._applyWelcome(msg));
-    net.on('player-join', ({ player }) => {
-      if (player.id !== this.myId) this._spawn(player.id, player.name, player.skin, player.pos, player.rot, player.team);
+    net.on('player-join', (msg) => {
+      const player = msg.player || msg;
+      if (player?.id && player.id !== this.myId) this._spawn(player.id, player.name, player.skin, player.pos || { x: 0, y: 0, z: 0 }, player.rot || 0, player.team);
     });
     net.on('player-skin', ({ id, skin }) => this.setRemoteSkin(id, skin));
     net.on('player-move', ({ id, pos, rot }) => {
@@ -232,7 +241,7 @@ export class Game {
         r.tx.set(pos.x, pos.y, pos.z);
         r.tRot = rot;
       } else if (id !== this.myId) {
-        this._spawn(id, r?.name || '???', r?.skin || 'militar', pos, rot);
+        this._spawn(id, '???', 'militar', pos || { x: 0, y: 0, z: 0 }, rot || 0);
       }
     });
     net.on('player-leave', ({ id }) => {
@@ -269,16 +278,24 @@ export class Game {
     net.on('ab-ok', (m) => {
       if (m && typeof m.cd === 'number') this.abReadyAt = Date.now() + m.cd * 1000;
       this._abPending = false;
+      clearTimeout(this._abPendingTimer);
     });
     net.on('ab-deny', () => {
       this.abReadyAt = 0;
       this._abPending = false;
       this._abWarned = 0;
+      clearTimeout(this._abPendingTimer);
       sfx.play('deny');
     });
     net.on('error', (m) => sfx.play('deny'));
-  }
 
+    net.flush(); // reproducir eventos previos ahora que hay handlers
+    if (net._welcome && !this.myId) this._applyWelcome(net._welcome);
+    if (net.lastState && this.state.phase === 'lobby' && net.lastState.phase && net.lastState.phase !== 'lobby') {
+      this._onState(net.lastState);
+      if (net.lastState.phase) this._onPhase({ t: 'phase', phase: net.lastState.phase, timeLeft: net.lastState.timeLeft, countdown: net.lastState.countdown, size: net.lastState.size, winner: net.lastState.winner });
+    }
+  }
   _applyWelcome(msg) {
     this.myId = msg.id;
     this.myTeam = msg.team;
@@ -289,6 +306,11 @@ export class Game {
     this._needsFxResync = true;
     this.spawnPos.set(msg.pos.x, msg.pos.y, msg.pos.z);
     this.player.position.copy(this.spawnPos);
+    // limpiar remotos previos
+    for (const r of this.remote.values()) {
+      this.scene.remove(r.group);
+      r.group.traverse((o) => { if (o.isMesh && o.material?.__owned) o.material.dispose(); });
+    }
     this.remote.clear();
     this.scene.remove(this.player);
     this.player = buildCharacter(msg.skin);
@@ -304,9 +326,13 @@ export class Game {
     if (msg.score) this.state.score = msg.score;
     if (msg.timeLeft !== undefined) this.state.timeLeft = msg.timeLeft;
     if (msg.countdown !== undefined) this.state.countdown = msg.countdown;
+    // si el server ya está en partida, no dejar pausado en lobby local
+    if (msg.phase && msg.phase !== 'lobby') this._onPhase({ t: 'phase', phase: msg.phase, timeLeft: msg.timeLeft, countdown: msg.countdown, size: msg.size || this.state.size });
+    else { this.paused = false; this.localState = 'idle'; }
   }
 
   _onState(s) {
+    const prevPhase = this.state.phase;
     Object.assign(this.state, s);
     for (const t of ['A', 'B']) for (const info of s.teams?.[t] || []) {
       if (!info) continue;
@@ -316,6 +342,10 @@ export class Game {
     if (this.myId) {
       const mine = (s.teams?.[this.myTeam] || []).find((x) => x && x.id === this.myId);
       if (mine) { this.alive = mine.alive; }
+    }
+    // fallback: si llega state con cambio de fase pero se perdió el evento phase
+    if (s.phase && s.phase !== prevPhase) {
+      this._onPhase({ t: 'phase', phase: s.phase, timeLeft: s.timeLeft, countdown: s.countdown, size: s.size, winner: s.winner });
     }
   }
 
@@ -337,7 +367,12 @@ export class Game {
       const mine = (this.state.teams?.[this.myTeam] || []).find((p) => p?.id === this.myId);
       if (mine?.spawn) { this.spawnPos.set(mine.spawn.x, 0, mine.spawn.z); this.player.position.copy(this.spawnPos); }
     }
-    if (s.phase === 'lobby' || s.phase === 'finished') { this.alive = true; this._localAlive(true); this.paused = true; }
+    if (s.phase === 'lobby' || s.phase === 'finished') {
+      this.alive = true;
+      this._localAlive(true);
+      this.paused = false; // permitir moverse en lobby
+      this.localState = 'idle';
+    }
     if (s.phase === 'finished' && s.winner) {
       const win = s.winner === this.myTeam;
       sfx.play(win ? 'win' : 'lose');
@@ -661,8 +696,11 @@ export class Game {
 
   setPaused(v) {
     this.paused = v;
-    if (v) this.fx.smokeZones.length = 0;
-    if (!v) { this._mouseHeld = false; this.localState = 'idle'; this.aimRing.visible = false; }
+    if (v) {
+      this._mouseHeld = false;
+      this.localState = 'idle';
+      this.aimRing.visible = false;
+    }
   }
 
   inSmoke() {
@@ -685,12 +723,14 @@ export class Game {
 
   _tryCast() {
     if (!this.alive) { sfx.play('deny'); return; }
+    if (this.state.phase !== 'playing') { sfx.play('deny'); return; }
     const ab = CHARACTERS[this.localSkin].ability;
     if (this.localState === 'target') { this._confirmCast(); return; }
     if (ab.type === 'target') {
       this.localState = 'target';
       this._updateAimRingVisual();
       this.aimRing.visible = true;
+      sfx.play('select');
       return;
     }
     this._fireAbility(null);
@@ -718,10 +758,14 @@ export class Game {
     this.aseq++;
     this._abPending = true;
     this.net.ability(this.aseq, { x: this.aimPoint.x, z: this.aimPoint.z }, charge);
+    // failsafe: si no llega respuesta del server, liberar el pending
+    clearTimeout(this._abPendingTimer);
+    this._abPendingTimer = setTimeout(() => { if (this._abPending) this._abPending = false; }, 1500);
   }
 
   _fireBasic() {
     if (!this.alive) { sfx.play('deny'); return; }
+    if (this.state.phase !== 'playing') { return; }
     if (this.localState === 'target') return;
     const st = CHARACTERS[this.localSkin];
     const now = Date.now();
@@ -789,12 +833,11 @@ export class Game {
       this.player.scale.y = Math.max(0.25, (this.player.scale.y || 1) - dt * 1.8);
       return;
     }
-    if (this.state.phase === 'lobby') return;
     if (this.state.phase === 'countdown') return;
     const d = this._dir();
     this.moving = d.lengthSq() > 0;
-    const st = CHARACTERS[this.localSkin];
-    const speed = st.speed * this._speedFactor() * dt;
+    const st = CHARACTERS[this.localSkin] || CHARACTERS.militar;
+    const speed = (st?.speed || 5.4) * this._speedFactor() * dt;
     if (this.dashUntil > performance.now() / 1000) {
       const f = this._forward();
       p.x += f.x * 18 * dt;

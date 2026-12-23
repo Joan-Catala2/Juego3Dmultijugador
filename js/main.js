@@ -5,8 +5,9 @@ import { Game } from './game.js';
 import { Net } from './network.js';
 import { BattleHUD } from './battle-hud.js';
 import { CHARACTERS, TEAMS, MATCH } from '../config.js';
-window.__CHARACTERS__ = CHARACTERS;
 import { sfx } from './sfx.js';
+
+window.__CHARACTERS__ = CHARACTERS;
 
 const LS = { skin: 'pjv:skin', name: 'pjv:name' };
 const load = (k, d) => localStorage.getItem(k) || d;
@@ -293,7 +294,9 @@ $('btn-play2').addEventListener('click', enterGame);
 
 $('join-ok').addEventListener('click', () => {
   $('overlay-join').classList.add('hidden');
-  if (game) game.setPaused(false);
+  // no despausar aquí: el estado de partida lo controla la fase (lobby/countdown/playing)
+  const canvas = $('game-canvas');
+  if (canvas) canvas.focus?.();
 });
 
 $('btn-resume').addEventListener('click', () => showScreen('game'));
